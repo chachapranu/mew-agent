@@ -138,6 +138,7 @@ class Program
     {
         Console.WriteLine("Available Commands:");
         Console.WriteLine("  /help     - Show this help message");
+        Console.WriteLine("  /agents   - List available specialist agents");
         Console.WriteLine("  /tools    - List available refrigerator tools");
         Console.WriteLine("  /timers   - List active timers");
         Console.WriteLine("  /memory   - Show conversation memory usage");
@@ -159,6 +160,15 @@ class Program
         {
             case "/help":
                 ShowHelp();
+                return await Task.FromResult(true);
+                
+            case "/agents":
+                Console.WriteLine("\nAvailable Specialist Agents:");
+                var agents = agent.GetAvailableAgents();
+                foreach (var agentInfo in agents)
+                {
+                    Console.WriteLine($"  • {agentInfo}");
+                }
                 return await Task.FromResult(true);
                 
             case "/tools":

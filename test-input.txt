@@ -1,0 +1,3 @@
+/agents
+What can I cook with the ingredients I have?
+/quit

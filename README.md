@@ -1,6 +1,6 @@
 # Mew Agent - Console AI Assistant for Ubuntu
 
-A pure console application built with Microsoft Semantic Kernel and Model Context Protocol (MCP). Designed for desktop/terminal use on Ubuntu and other Linux systems. No web hosting or browser required.
+A **multi-agent** console application built with Microsoft Semantic Kernel and Model Context Protocol (MCP). Features intelligent agent orchestration with specialized domains: cooking (ChefMew) and general control (Mew). Designed for desktop/terminal use on Ubuntu and other Linux systems. No web hosting or browser required.
 
 ## Quick Start (Ubuntu/Linux)
 
@@ -23,42 +23,133 @@ A pure console application built with Microsoft Semantic Kernel and Model Contex
 
 ### Run
 ```bash
+# Terminal 1: Start MCP Server
+cd McpServerRefrigerator
+dotnet run --urls http://localhost:5100
+
+# Terminal 2: Start Multi-Agent System  
 cd MewAgent
 dotnet run
 ```
 
-The agent uses the official MCP C# SDK with HTTP transport to connect to your MCP server at `http://localhost:5100`.
+The multi-agent system uses the official MCP C# SDK with HTTP transport to connect to your MCP server at `http://localhost:5100`.
+
+### ✅ System Status: OPERATIONAL
+- 🚀 Multi-agent orchestration: **Working**
+- 🔀 Intelligent routing: **Working** 
+- 👨‍🍳 ChefMew (Recipe Agent): **Working**
+- 🤖 Mew (Default Agent): **Working**
+- 🔧 MCP tool integration: **Working**
+- 📊 Rich logging: **Active**
 
 ## Architecture Overview
 
-### Core Components
+### Multi-Agent System Architecture
 ```
-┌─────────────────┐    ┌────────────────┐    ┌─────────────────┐
-│   Console UI    │───▶│ MewAgentService│───▶│ Semantic Kernel │
-└─────────────────┘    └────────────────┘    └─────────────────┘
-                               │                       │
-                               │                       ▼
-                               │              ┌─────────────────┐
-                               │              │   Custom LLM    │
-                               │              │ (OpenRouter/etc)│
-                               │              └─────────────────┘
-                               ▼
-                       ┌────────────────┐    ┌─────────────────┐
-                       │ McpClientService│───▶│   MCP Server    │
-                       │ (Real MCP Tools)│    │  (Port 5100)    │
-                       └────────────────┘    └─────────────────┘
+┌─────────────────┐    ┌────────────────┐    ┌──────────────────┐
+│   Console UI    │───▶│ MewAgentService│───▶│ AgentOrchestrator│
+└─────────────────┘    └────────────────┘    └──────────────────┘
+                                                      │
+                       ┌──────────────────────────────┼──────────────────────────────┐
+                       │                              ▼                              │
+                ┌──────────────┐           ┌─────────────────┐            ┌──────────────┐
+                │ RoutingAgent │───────────│      Kernel     │────────────│ DefaultAgent │
+                │   (Router)   │           │ (Shared Tools)  │            │    (Mew)     │
+                └──────────────┘           └─────────────────┘            └──────────────┘
+                       │                           │                              │
+                       ▼                           ▼                              ▼
+                ┌──────────────┐           ┌─────────────────┐            ┌──────────────┐
+                │ RecipeAgent  │           │ McpClientService│            │ TimerService │
+                │  (ChefMew)   │           │ (MCP Tools)     │            │   (Timers)   │
+                └──────────────┘           └─────────────────┘            └──────────────┘
+                                                   │
+                                                   ▼
+                                           ┌─────────────────┐
+                                           │   MCP Server    │
+                                           │  (Port 5100)    │
+                                           └─────────────────┘
 ```
 
 ### Key Files
 | File | Purpose |
 |------|---------|
 | `Program.cs` | Entry point, dependency injection setup |
-| `Services/MewAgentService.cs` | Main orchestration, SK management |
+| `Services/MewAgentService.cs` | Main orchestration, multi-agent coordination |
 | `Services/McpClientService.cs` | MCP client that calls real MCP server tools |
 | `Services/TimerService.cs` | Internal timer system for proactive behavior |
+| `Agents/AgentOrchestrator.cs` | **Multi-agent coordinator and router** |
+| `Agents/RoutingAgent.cs` | **Intent detection and agent selection** |
+| `Agents/RecipeAgent.cs` | **Specialized cooking and recipe agent** |
+| `Agents/DefaultAgent.cs` | **General purpose agent (legacy wrapper)** |
 | `Plugins/TimerPlugin.cs` | Semantic Kernel plugin for timer functionality |
 | `Models/TimerModels.cs` | Timer data models and action types |
 | `appsettings.json` | Configuration for LLM and agent behavior |
+
+## Multi-Agent System
+
+### Agent Types
+
+#### 🔀 RoutingAgent (Keyword-based Intent Detection)
+- Analyzes user requests using keyword matching
+- Routes to appropriate specialist agents
+- Keywords: `recipe, cook, meal` → RecipeAgent
+- Keywords: `temperature, diagnostic, maintenance` → DefaultAgent
+- Fallback: Everything else → DefaultAgent
+
+#### 👨‍🍳 RecipeAgent (ChefMew)
+- **Specialization**: Cooking, recipes, meal planning
+- **Context**: Culinary expert with refrigerator inventory access
+- **Tools**: Prioritizes `GetInventory` and `GetRecipeSuggestions`
+- **Behavior**: Creative recipe suggestions based on available ingredients
+
+#### 🤖 DefaultAgent (Mew)
+- **Specialization**: General queries, hardware control, timers
+- **Context**: Original Mew personality and system prompts
+- **Tools**: All MCP tools and timer functions
+- **Behavior**: Maintains backward compatibility with existing functionality
+
+### Request Flow
+
+```
+User Input: "What can I cook for dinner?"
+    │
+    ▼
+🚀 MewAgentService (Multi-Agent Mode)
+    │
+    ▼  
+🎯 AgentOrchestrator
+    │
+    ▼
+🔀 RoutingAgent.DetectIntent()
+    │ (matches: "cook")
+    ▼
+🔀 ROUTING: 'What can I cook for dinner?' → recipe (matched: cook)
+    │
+    ▼
+🤖 ORCHESTRATOR: Delegating to agent: ChefMew (recipe)
+    │
+    ▼
+👨‍🍳 CHEF-MEW: Starting recipe generation
+    │
+    ▼
+👨‍🍳 CHEF-MEW: Calling LLM with recipe context and MCP tools
+    │ (Auto-invokes GetInventory tool)
+    ▼
+✅ ORCHESTRATOR: Response generated by ChefMew
+```
+
+### Configuration
+
+Multi-agent mode can be controlled via `appsettings.json`:
+```json
+{
+  "Agent": {
+    "UseMultiAgent": true,    // Enable/disable multi-agent system
+    "Temperature": 0.7,
+    "MaxTokens": 4000
+  }
+}
+```
 
 ## Design Principles
 
@@ -100,16 +191,31 @@ The agent includes an intelligent timer system for proactive behavior:
 
 ## Usage Examples
 
-### Basic Interactions
+### Multi-Agent Interactions
+
+#### Recipe Requests (→ ChefMew)
+```
+You: What can I cook for dinner?
+🔀 ROUTING: 'What can I cook for dinner?' → recipe (matched: cook)
+👨‍🍳 CHEF-MEW: Starting recipe generation...
+Mew: Based on your available ingredients (Milk, Eggs, Cheese, Lettuce, Chicken), 
+     here are some personalized recipes:
+     
+     🍳 Chicken Caesar Salad - Uses your lettuce, chicken, and cheese...
+     🥚 Cheese Omelette - Perfect for your eggs and cheese...
+```
+
+#### Hardware Control (→ DefaultAgent) 
 ```
 You: What's the current temperature?
-Mew: Let me check the refrigerator temperature for you...
+🔀 ROUTING: 'What's the current temperature?' → hardware (matched: temperature)
+🤖 DEFAULT-MEW: Processing general request...
+Mew: The refrigerator is set to 37°F (freezer at 0°F, Normal mode)
 
 You: What food do I have?
-Mew: I'll check your current inventory...
-
-You: Suggest a recipe for dinner
-Mew: Based on your available ingredients, here are some ideas...
+🔀 ROUTING: 'What food do I have?' → inventory (matched: have)  
+🤖 DEFAULT-MEW: Processing general request...
+Mew: You have 1 gallon of milk, 12 eggs, 2 pounds of cheese, 1 head of lettuce, and 3 pounds of chicken.
 ```
 
 ### Timer & Proactive Features
@@ -135,11 +241,19 @@ Mew: Entertainment mode activated for 1 hour! I've set 4 proactive interactions.
 
 ### Debug Commands
 - `/help` - Show available commands
-- `/tools` - List all available tools
+- `/agents` - **List available specialist agents and their capabilities**
+- `/tools` - List all available tools  
 - `/timers` - List active timers with details
 - `/memory` - Show conversation history count
 - `/clear` - Reset conversation context
 - `/quit` - Exit the application
+
+Example `/agents` output:
+```
+Available Specialist Agents:
+  • ChefMew - recipes, cooking, meal-planning, ingredient-matching
+  • Mew - general, temperature, diagnostics, timers
+```
 
 ## Configuration
 
@@ -199,16 +313,71 @@ Just update `appsettings.json`:
 
 ## Performance & Memory
 
-- **Conversation History**: Kept in memory, grows with usage
+- **Conversation History**: Each agent maintains separate context
 - **Token Management**: Configurable max tokens per response
 - **HTTP Client**: Reused via dependency injection
 - **Tool Execution**: Mock delays for realistic simulation
+- **Agent Orchestration**: Minimal overhead, efficient routing
+
+## Troubleshooting
+
+### Common Issues
+
+#### "Request processing failed"
+- **Cause**: Usually LLM API timeout or network issues
+- **Solution**: Check your API key and network connection
+- **Logs**: Look for detailed error messages with stack traces
+
+#### "ArgumentOutOfRangeException: Unknown ChatFinishReason"
+- **Cause**: OpenRouter API returns finish reasons not recognized by Semantic Kernel
+- **Solution**: System automatically retries with compatibility mode
+- **Fix**: Updated agents include OpenRouter-specific error handling
+- **Logs**: Look for "ChatFinishReason compatibility issue, retrying"
+
+#### "Multi-agent orchestrator initialization failed"
+- **Cause**: Service provider injection issues
+- **Solution**: System automatically falls back to single-agent mode
+- **Check**: Verify all dependencies are registered in Program.cs
+
+#### MCP Server Connection Issues
+- **Cause**: MCP server not running on localhost:5100
+- **Solution**: Start MCP server first: `cd McpServerRefrigerator && dotnet run`
+- **Check**: Test health endpoint: `curl http://localhost:5100/api/mcp/health`
+
+#### Agent Not Routing Correctly
+- **Cause**: Keywords not matching expected patterns
+- **Solution**: Check routing logs for `🔀 ROUTING` messages
+- **Debug**: Use specific keywords like "cook", "recipe", "temperature"
+
+### Logging Levels
+Set in `appsettings.json`:
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "MewAgent.Agents": "Debug"  // For detailed agent flow
+    }
+  }
+}
+```
+
+### Multi-Agent Disable
+To revert to single-agent mode:
+```json
+{
+  "Agent": {
+    "UseMultiAgent": false
+  }
+}
+```
 
 ## Security Notes
 
 - Store API keys in environment variables, not source code
 - Semantic Kernel provides built-in prompt injection protection
 - Use HTTPS endpoints for production deployments
+- Each agent has isolated context - no cross-agent data leakage
 
 ## Learning Resources
 

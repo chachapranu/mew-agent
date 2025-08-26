@@ -7,6 +7,7 @@ using Microsoft.SemanticKernel.Connectors.OpenAI;
 using System.Net.Http;
 using MewAgent.Plugins;
 using MewAgent.Models;
+using MewAgent.Agents;
 
 namespace MewAgent.Services;
 
@@ -20,6 +21,9 @@ public class MewAgentService
     private readonly IChatCompletionService _chatService;
     private readonly ChatHistory _chatHistory;
     private readonly TimerPlugin _timerPlugin;
+    private AgentOrchestrator? _orchestrator;
+    private readonly IServiceProvider _serviceProvider;
+    private bool _useMultiAgent;
     
     // for displaying timer notifications to user
     public Action<string>? MessageDisplayer 
@@ -56,12 +60,17 @@ Be direct, helpful, and conversational.";
         IConfiguration configuration,
         McpClientService mcpClientService,
         ITimerService timerService,
+        IServiceProvider serviceProvider,
         ILogger<MewAgentService> logger)
     {
         _configuration = configuration;
         _mcpClientService = mcpClientService;
         _timerService = timerService;
+        _serviceProvider = serviceProvider;
         _logger = logger;
+        
+        // Enable multi-agent via config (default to true for now)
+        _useMultiAgent = _configuration.GetValue<bool>("Agent:UseMultiAgent", true);
         
         // create timer plugin (using a simple logger for now)
         var timerLogger = new Microsoft.Extensions.Logging.Abstractions.NullLogger<TimerPlugin>();
@@ -128,6 +137,22 @@ Be direct, helpful, and conversational.";
         _kernel.Plugins.AddFromObject(_timerPlugin, "TimerPlugin");
         _logger.LogInformation("Added Timer plugin for proactive behavior");
         
+        // Initialize multi-agent orchestrator if enabled
+        if (_useMultiAgent)
+        {
+            try
+            {
+                var orchestratorLogger = _serviceProvider.GetRequiredService<ILogger<AgentOrchestrator>>();
+                _orchestrator = new AgentOrchestrator(_kernel, _chatService, _serviceProvider, orchestratorLogger);
+                _logger.LogInformation("Multi-agent orchestrator initialized");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to initialize multi-agent orchestrator, falling back to single agent");
+                _useMultiAgent = false;
+            }
+        }
+        
         // note: timer service integration will be set up when MessageDisplayer is assigned
         
         _logger.LogInformation("All plugins loaded successfully");
@@ -139,13 +164,25 @@ Be direct, helpful, and conversational.";
         {
             _logger.LogInformation("Processing user message: {Message}", userMessage);
             
+            // Use multi-agent orchestrator if available
+            if (_useMultiAgent && _orchestrator != null)
+            {
+                _logger.LogInformation("🚀 MULTI-AGENT MODE: Routing request to orchestrator");
+                return await _orchestrator.ProcessRequestAsync(userMessage);
+            }
+            
+            // Fallback to original single-agent behavior
+            _logger.LogInformation("🔄 SINGLE-AGENT MODE: Processing with legacy agent");
+            
             _chatHistory.AddUserMessage(userMessage);
             
             var executionSettings = new OpenAIPromptExecutionSettings
             {
                 ToolCallBehavior = ToolCallBehavior.AutoInvokeKernelFunctions,
                 Temperature = _configuration.GetValue<double>("Agent:Temperature", 0.7),
-                MaxTokens = _configuration.GetValue<int>("Agent:MaxTokens", 4000)
+                MaxTokens = _configuration.GetValue<int>("Agent:MaxTokens", 4000),
+                // Fix for OpenRouter ChatFinishReason compatibility
+                ResponseFormat = "text"
             };
             
             var response = await _chatService.GetChatMessageContentAsync(
@@ -317,6 +354,16 @@ Be direct, helpful, and conversational.";
     public async Task<bool> CancelTimerAsync(string timerId)
     {
         return await _timerService.CancelTimerAsync(timerId);
+    }
+    
+    // get available agents
+    public List<string> GetAvailableAgents()
+    {
+        if (_orchestrator != null)
+        {
+            return _orchestrator.GetAvailableAgents();
+        }
+        return new List<string> { "Mew - general, temperature, diagnostics, timers" };
     }
 
     // clean LLM response from reasoning tokens (for models that include them)
