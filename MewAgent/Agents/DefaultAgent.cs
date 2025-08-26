@@ -35,9 +35,14 @@ Be direct, helpful, and conversational.";
         _logger = logger;
     }
     
-    public async Task<string> ProcessRequestAsync(string request, Kernel kernel)
+    public async Task<string> ProcessRequestAsync(
+        string request, 
+        Kernel kernel, 
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("🤖 DEFAULT-MEW: Processing general request: '{Request}'", request);
+        progress?.Report("🤖 DEFAULT-MEW: Preparing request context...");
         
         var chatHistory = new ChatHistory();
         chatHistory.AddSystemMessage(SystemPrompt);
@@ -54,16 +59,19 @@ Be direct, helpful, and conversational.";
         
         try
         {
+            progress?.Report("🤖 DEFAULT-MEW: Calling LLM with general context and MCP tools...");
             _logger.LogInformation("🤖 DEFAULT-MEW: Calling LLM with general context and MCP tools");
             
             var response = await _chatService.GetChatMessageContentAsync(
                 chatHistory,
                 executionSettings,
-                kernel);
+                kernel,
+                cancellationToken);
                 
             var content = response.Content ?? string.Empty;
             var cleaned = CleanLLMResponse(content);
             
+            progress?.Report("🤖 DEFAULT-MEW: Response ready");
             _logger.LogInformation("🤖 DEFAULT-MEW: Response generated successfully ({Length} chars)", cleaned.Length);
             return cleaned;
         }
@@ -74,6 +82,7 @@ Be direct, helpful, and conversational.";
             // Retry with minimal settings for OpenRouter compatibility
             try
             {
+                progress?.Report("🤖 DEFAULT-MEW: Retrying with compatibility mode...");
                 var simpleSettings = new OpenAIPromptExecutionSettings
                 {
                     Temperature = 0.7,
@@ -83,11 +92,13 @@ Be direct, helpful, and conversational.";
                 var response = await _chatService.GetChatMessageContentAsync(
                     chatHistory,
                     simpleSettings,
-                    kernel);
+                    kernel,
+                    cancellationToken);
                     
                 var content = response.Content ?? string.Empty;
                 var cleaned = CleanLLMResponse(content);
                 
+                progress?.Report("🤖 DEFAULT-MEW: Response ready (compatibility mode)");
                 _logger.LogInformation("🤖 DEFAULT-MEW: Response generated with compatibility mode ({Length} chars)", cleaned.Length);
                 return cleaned;
             }

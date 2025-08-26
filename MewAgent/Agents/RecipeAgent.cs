@@ -43,9 +43,14 @@ Format your responses clearly with:
         _logger = logger;
     }
     
-    public async Task<string> ProcessRequestAsync(string request, Kernel kernel)
+    public async Task<string> ProcessRequestAsync(
+        string request, 
+        Kernel kernel, 
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("👨‍🍳 CHEF-MEW: Starting recipe generation for: '{Request}'", request);
+        progress?.Report("👨‍🍳 CHEF-MEW: Preparing recipe context...");
         
         var chatHistory = new ChatHistory();
         chatHistory.AddSystemMessage(SystemPrompt);
@@ -62,14 +67,17 @@ Format your responses clearly with:
         
         try
         {
+            progress?.Report("👨‍🍳 CHEF-MEW: Calling LLM with recipe context and MCP tools...");
             _logger.LogInformation("👨‍🍳 CHEF-MEW: Calling LLM with recipe context and MCP tools");
             
             var response = await _chatService.GetChatMessageContentAsync(
                 chatHistory,
                 executionSettings,
-                kernel);
+                kernel,
+                cancellationToken);
                 
             var content = response.Content ?? "I couldn't generate a recipe suggestion.";
+            progress?.Report("👨‍🍳 CHEF-MEW: Recipe ready");
             _logger.LogInformation("👨‍🍳 CHEF-MEW: Recipe generated successfully ({Length} chars)", content.Length);
             
             return content;
@@ -81,6 +89,7 @@ Format your responses clearly with:
             // Retry with minimal settings for OpenRouter compatibility
             try
             {
+                progress?.Report("👨‍🍳 CHEF-MEW: Retrying with compatibility mode...");
                 var simpleSettings = new OpenAIPromptExecutionSettings
                 {
                     Temperature = 0.7,
@@ -90,9 +99,11 @@ Format your responses clearly with:
                 var response = await _chatService.GetChatMessageContentAsync(
                     chatHistory,
                     simpleSettings,
-                    kernel);
+                    kernel,
+                    cancellationToken);
                     
                 var content = response.Content ?? "I couldn't generate a recipe suggestion.";
+                progress?.Report("👨‍🍳 CHEF-MEW: Recipe ready (compatibility mode)");
                 _logger.LogInformation("👨‍🍳 CHEF-MEW: Recipe generated with compatibility mode ({Length} chars)", content.Length);
                 
                 return content;

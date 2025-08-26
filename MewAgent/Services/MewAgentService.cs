@@ -158,50 +158,80 @@ Be direct, helpful, and conversational.";
         _logger.LogInformation("All plugins loaded successfully");
     }
 
+    public async Task<string> ProcessMessageAsync(
+        string userMessage, 
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        // Move to background thread immediately for desktop UI compatibility
+        return await Task.Run(async () =>
+        {
+            try
+            {
+                _logger.LogInformation("Processing user message: {Message}", userMessage);
+                progress?.Report("🚀 Starting agent processing...");
+                
+                // Use multi-agent orchestrator if available
+                if (_useMultiAgent && _orchestrator != null)
+                {
+                    _logger.LogInformation("🚀 MULTI-AGENT MODE: Routing request to orchestrator");
+                    return await _orchestrator.ProcessRequestAsync(userMessage, progress, cancellationToken);
+                }
+                
+                // Fallback to original single-agent behavior
+                _logger.LogInformation("🔄 SINGLE-AGENT MODE: Processing with legacy agent");
+                progress?.Report("🔄 SINGLE-AGENT MODE: Processing...");
+                
+                return await ProcessSingleAgentAsync(userMessage, progress, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error processing message");
+                return $"I encountered an error: {ex.Message}. Please try again.";
+            }
+        }, cancellationToken);
+    }
+    
+    // Legacy single-agent processing (now thread-safe)
+    private async Task<string> ProcessSingleAgentAsync(
+        string userMessage, 
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        progress?.Report("🔄 SINGLE-AGENT: Preparing context...");
+        
+        _chatHistory.AddUserMessage(userMessage);
+        
+        var executionSettings = new OpenAIPromptExecutionSettings
+        {
+            ToolCallBehavior = ToolCallBehavior.AutoInvokeKernelFunctions,
+            Temperature = _configuration.GetValue<double>("Agent:Temperature", 0.7),
+            MaxTokens = _configuration.GetValue<int>("Agent:MaxTokens", 4000),
+            // Fix for OpenRouter ChatFinishReason compatibility
+            ResponseFormat = "text"
+        };
+        
+        progress?.Report("🔄 SINGLE-AGENT: Calling LLM...");
+        
+        var response = await _chatService.GetChatMessageContentAsync(
+            _chatHistory,
+            executionSettings,
+            _kernel,
+            cancellationToken);
+        
+        var cleanContent = CleanLLMResponse(response.Content ?? string.Empty);
+        _chatHistory.AddAssistantMessage(cleanContent);
+        
+        progress?.Report("🔄 SINGLE-AGENT: Response ready");
+        _logger.LogInformation("Generated response with {Length} characters", cleanContent.Length);
+        
+        return cleanContent.Length > 0 ? cleanContent : "I'm sorry, I couldn't generate a response.";
+    }
+    
+    // Legacy method for backward compatibility (console app)
     public async Task<string> ProcessMessageAsync(string userMessage)
     {
-        try
-        {
-            _logger.LogInformation("Processing user message: {Message}", userMessage);
-            
-            // Use multi-agent orchestrator if available
-            if (_useMultiAgent && _orchestrator != null)
-            {
-                _logger.LogInformation("🚀 MULTI-AGENT MODE: Routing request to orchestrator");
-                return await _orchestrator.ProcessRequestAsync(userMessage);
-            }
-            
-            // Fallback to original single-agent behavior
-            _logger.LogInformation("🔄 SINGLE-AGENT MODE: Processing with legacy agent");
-            
-            _chatHistory.AddUserMessage(userMessage);
-            
-            var executionSettings = new OpenAIPromptExecutionSettings
-            {
-                ToolCallBehavior = ToolCallBehavior.AutoInvokeKernelFunctions,
-                Temperature = _configuration.GetValue<double>("Agent:Temperature", 0.7),
-                MaxTokens = _configuration.GetValue<int>("Agent:MaxTokens", 4000),
-                // Fix for OpenRouter ChatFinishReason compatibility
-                ResponseFormat = "text"
-            };
-            
-            var response = await _chatService.GetChatMessageContentAsync(
-                _chatHistory,
-                executionSettings,
-                _kernel);
-            
-            var cleanContent = CleanLLMResponse(response.Content ?? string.Empty);
-            _chatHistory.AddAssistantMessage(cleanContent);
-            
-            _logger.LogInformation("Generated response with {Length} characters", cleanContent.Length);
-            
-            return cleanContent.Length > 0 ? cleanContent : "I'm sorry, I couldn't generate a response.";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error processing message");
-            return $"I encountered an error: {ex.Message}. Please try again.";
-        }
+        return await ProcessMessageAsync(userMessage, null, CancellationToken.None);
     }
 
     public void ClearHistory()

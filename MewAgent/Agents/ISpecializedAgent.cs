@@ -8,5 +8,9 @@ public interface ISpecializedAgent
     string[] Capabilities { get; }
     string SystemPrompt { get; }
     
-    Task<string> ProcessRequestAsync(string request, Kernel kernel);
+    Task<string> ProcessRequestAsync(
+        string request, 
+        Kernel kernel, 
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default);
 }

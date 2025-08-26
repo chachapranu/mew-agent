@@ -24,7 +24,11 @@ public class RoutingAgent : ISpecializedAgent
         };
     }
     
-    public Task<string> ProcessRequestAsync(string request, Kernel kernel)
+    public Task<string> ProcessRequestAsync(
+        string request, 
+        Kernel kernel, 
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         var intent = DetectIntent(request);
         _logger.LogInformation($"Detected intent: {intent} for request: {request}");
