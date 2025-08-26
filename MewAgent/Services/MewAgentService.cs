@@ -21,7 +21,7 @@ public class MewAgentService
     private readonly IChatCompletionService _chatService;
     private readonly ChatHistory _chatHistory;
     private readonly TimerPlugin _timerPlugin;
-    private AgentOrchestrator? _orchestrator;
+    private HandoffOrchestrationService? _handoffOrchestrator;
     private readonly IServiceProvider _serviceProvider;
     private bool _useMultiAgent;
     
@@ -137,18 +137,18 @@ Be direct, helpful, and conversational.";
         _kernel.Plugins.AddFromObject(_timerPlugin, "TimerPlugin");
         _logger.LogInformation("Added Timer plugin for proactive behavior");
         
-        // Initialize multi-agent orchestrator if enabled
+        // Initialize Handoff orchestrator if enabled
         if (_useMultiAgent)
         {
             try
             {
-                var orchestratorLogger = _serviceProvider.GetRequiredService<ILogger<AgentOrchestrator>>();
-                _orchestrator = new AgentOrchestrator(_kernel, _chatService, _serviceProvider, orchestratorLogger);
-                _logger.LogInformation("Multi-agent orchestrator initialized");
+                var loggerFactory = _serviceProvider.GetRequiredService<ILoggerFactory>();
+                _handoffOrchestrator = new HandoffOrchestrationService(_kernel, loggerFactory);
+                _logger.LogInformation("🔀 HANDOFF-ORCHESTRATION: Handoff orchestrator initialized successfully");
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to initialize multi-agent orchestrator, falling back to single agent");
+                _logger.LogError(ex, "Failed to initialize Handoff orchestrator, falling back to single agent");
                 _useMultiAgent = false;
             }
         }
@@ -171,11 +171,11 @@ Be direct, helpful, and conversational.";
                 _logger.LogInformation("Processing user message: {Message}", userMessage);
                 progress?.Report("🚀 Starting agent processing...");
                 
-                // Use multi-agent orchestrator if available
-                if (_useMultiAgent && _orchestrator != null)
+                // Use Handoff orchestrator if available
+                if (_useMultiAgent && _handoffOrchestrator != null)
                 {
-                    _logger.LogInformation("🚀 MULTI-AGENT MODE: Routing request to orchestrator");
-                    return await _orchestrator.ProcessRequestAsync(userMessage, progress, cancellationToken);
+                    _logger.LogInformation("🔀 HANDOFF-ORCHESTRATION MODE: Routing request to orchestrator");
+                    return await _handoffOrchestrator.ProcessRequestAsync(userMessage, progress, cancellationToken);
                 }
                 
                 // Fallback to original single-agent behavior
@@ -389,9 +389,14 @@ Be direct, helpful, and conversational.";
     // get available agents
     public List<string> GetAvailableAgents()
     {
-        if (_orchestrator != null)
+        if (_handoffOrchestrator != null)
         {
-            return _orchestrator.GetAvailableAgents();
+            return new List<string> 
+            { 
+                "GeneralMew - basic queries, temperature, inventory, timers",
+                "ChefMew - recipes, cooking, meal planning", 
+                "MaintenanceMew - hardware diagnostics, troubleshooting"
+            };
         }
         return new List<string> { "Mew - general, temperature, diagnostics, timers" };
     }
