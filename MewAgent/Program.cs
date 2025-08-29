@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.SemanticKernel;
 using MewAgent.Services;
 using MewAgent.Plugins;
 
@@ -10,7 +11,6 @@ class Program
 {
     static async Task Main(string[] args)
     {
-        // simple dependency injection setup without hosting
         var services = ConfigureServices();
         var serviceProvider = services.BuildServiceProvider();
         
@@ -21,7 +21,6 @@ class Program
         
         try
         {
-            await agent.InitializeAsync();
             await RunConsoleLoop(agent, logger);
         }
         catch (Exception ex)
@@ -31,10 +30,8 @@ class Program
         }
         finally
         {
-            // Clean up MCP client
             var mcpClient = serviceProvider.GetService<McpClientService>();
             mcpClient?.Dispose();
-            
             serviceProvider.Dispose();
         }
     }
@@ -43,29 +40,48 @@ class Program
     {
         var services = new ServiceCollection();
         
-        // load configuration
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Directory.GetCurrentDirectory())
             .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
             .AddEnvironmentVariables()
             .Build();
         
-        // register configuration
         services.AddSingleton<IConfiguration>(configuration);
         
-        // register logging
         services.AddLogging(builder =>
         {
             builder.AddConsole();
             builder.SetMinimumLevel(LogLevel.Information);
         });
         
-        // register application services
+        var builder = Kernel.CreateBuilder();
+        
+        var apiKey = configuration["OpenAI:ApiKey"] ?? throw new InvalidOperationException("OpenAI API key not configured");
+        var modelId = configuration["OpenAI:ModelId"] ?? "gpt-4";
+        var endpoint = configuration["OpenAI:Endpoint"];
+        
+        if (!string.IsNullOrEmpty(endpoint))
+        {
+            var httpClient = new HttpClient();
+            httpClient.BaseAddress = new Uri(endpoint);
+            
+            builder.AddOpenAIChatCompletion(
+                modelId: modelId,
+                apiKey: apiKey,
+                httpClient: httpClient);
+        }
+        else
+        {
+            builder.AddOpenAIChatCompletion(modelId, apiKey);
+        }
+        
+        var kernel = builder.Build();
+        services.AddSingleton(kernel);
+        
         services.AddSingleton<McpClientService>();
         services.AddSingleton<ITimerService, TimerService>();
         services.AddSingleton<MewAgentService>();
         
-        // register HttpClient for potential HTTP transport
         services.AddHttpClient();
         
         return services;
@@ -74,37 +90,46 @@ class Program
     static async Task RunConsoleLoop(MewAgentService agent, ILogger<Program> logger)
     {
         Console.Clear();
-        Console.WriteLine("Mew Agent - Smart Refrigerator Assistant");
-        Console.WriteLine("=========================================");
+        Console.WriteLine("Mew Agent - Smart Home Assistant");
+        Console.WriteLine("=================================");
         Console.WriteLine();
-        
-        // set up timer message displayer for console output
-        agent.MessageDisplayer = (message) =>
-        {
-            // save current console color
-            var currentColor = Console.ForegroundColor;
-            
-            // display timer message in yellow
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine(message);
-            
-            // restore original color
-            Console.ForegroundColor = currentColor;
-        };
         
         ShowHelp();
         
-        while (true)
+        var testScenarios = new[]
+        {
+            "Check my calendar for today",
+            "What ingredients do I have in the fridge?",
+            "Plan a recipe for dinner"
+        };
+        
+        Console.WriteLine("\nTest Scenarios (type number to run):");
+        for (int i = 0; i < testScenarios.Length; i++)
+        {
+            Console.WriteLine($"  {i + 1}. {testScenarios[i]}");
+        }
+        
+        int messageCount = 0;
+        const int maxMessages = 10;
+        
+        while (messageCount < maxMessages)
         {
             Console.ForegroundColor = ConsoleColor.Green;
-            Console.Write("\nYou: ");
+            Console.Write($"\nYou [{messageCount + 1}/{maxMessages}]: ");
             Console.ResetColor();
             
             var input = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(input))
+            {
+                messageCount++;
+                if (messageCount >= maxMessages)
+                {
+                    Console.WriteLine($"\n[Reached {maxMessages} message limit]");
+                    break;
+                }
                 continue;
+            }
             
-            // handle commands
             if (input.StartsWith("/"))
             {
                 if (!await HandleCommand(input, agent))
@@ -112,7 +137,12 @@ class Program
                 continue;
             }
             
-            // process user message
+            if (int.TryParse(input, out int scenario) && scenario > 0 && scenario <= testScenarios.Length)
+            {
+                input = testScenarios[scenario - 1];
+                Console.WriteLine($"Running scenario: {input}");
+            }
+            
             try
             {
                 Console.ForegroundColor = ConsoleColor.Cyan;
@@ -121,6 +151,14 @@ class Program
                 
                 var response = await agent.ProcessMessageAsync(input);
                 Console.WriteLine(response);
+                
+                messageCount++;
+                
+                if (messageCount >= maxMessages)
+                {
+                    Console.WriteLine($"\n[Reached {maxMessages} message limit to prevent infinite loops]");
+                    break;
+                }
             }
             catch (Exception ex)
             {
@@ -131,27 +169,16 @@ class Program
             }
         }
         
-        Console.WriteLine("\nGoodbye! Thanks for using Mew Agent.");
+        Console.WriteLine("\nThank you for using Mew Agent. Goodbye!");
     }
     
     static void ShowHelp()
     {
-        Console.WriteLine("Available Commands:");
-        Console.WriteLine("  /help     - Show this help message");
-        Console.WriteLine("  /agents   - List available specialist agents");
-        Console.WriteLine("  /tools    - List available refrigerator tools");
-        Console.WriteLine("  /timers   - List active timers");
-        Console.WriteLine("  /memory   - Show conversation memory usage");
-        Console.WriteLine("  /clear    - Clear conversation history");
-        Console.WriteLine("  /quit     - Exit the application");
+        Console.WriteLine("Commands:");
+        Console.WriteLine("  /help   - Show this help");
+        Console.WriteLine("  /clear  - Clear conversation history");
+        Console.WriteLine("  /quit   - Exit");
         Console.WriteLine();
-        Console.WriteLine("Try asking me:");
-        Console.WriteLine("  - What's the current temperature?");
-        Console.WriteLine("  - What food do I have?");
-        Console.WriteLine("  - Suggest a recipe for dinner");
-        Console.WriteLine("  - Give me a coffee recipe in 2 minutes");
-        Console.WriteLine("  - Set a reminder to check the oven in 10 minutes");
-        Console.WriteLine("  - Entertain me for the next hour");
     }
     
     static async Task<bool> HandleCommand(string command, MewAgentService agent)
@@ -160,70 +187,20 @@ class Program
         {
             case "/help":
                 ShowHelp();
-                return await Task.FromResult(true);
-                
-            case "/agents":
-                Console.WriteLine("\nAvailable Specialist Agents:");
-                var agents = agent.GetAvailableAgents();
-                foreach (var agentInfo in agents)
-                {
-                    Console.WriteLine($"  • {agentInfo}");
-                }
-                return await Task.FromResult(true);
-                
-            case "/tools":
-                Console.WriteLine("\nAvailable Tools:");
-                Console.WriteLine("  Refrigerator:");
-                Console.WriteLine("    - GetTemperature: Check refrigerator and freezer temperatures");
-                Console.WriteLine("    - SetTemperature: Adjust temperature settings");
-                Console.WriteLine("    - GetDiagnostics: View system health and maintenance info");
-                Console.WriteLine("    - GetInventory: Check food inventory");
-                Console.WriteLine("    - GetRecipeSuggestions: Get recipe ideas based on ingredients");
-                Console.WriteLine("  Timers:");
-                Console.WriteLine("    - SetDelayedResponse: Get responses after a delay");
-                Console.WriteLine("    - SetReminder: Set reminder messages");
-                Console.WriteLine("    - SetEntertainmentMode: Proactive entertainment over time");
-                Console.WriteLine("    - CancelTimer: Cancel active timers");
-                return await Task.FromResult(true);
-                
-            case "/timers":
-                {
-                    var timers = await agent.GetActiveTimersAsync();
-                    if (!timers.Any())
-                    {
-                        Console.WriteLine("\nNo active timers.");
-                    }
-                    else
-                    {
-                        Console.WriteLine($"\nActive Timers ({timers.Count}):");
-                        foreach (var timer in timers)
-                        {
-                            var timeLeft = timer.ExpiresAt - DateTime.UtcNow;
-                            var timeLeftStr = timeLeft.TotalSeconds > 0 ? 
-                                $"{(int)timeLeft.TotalMinutes}m {timeLeft.Seconds}s" : "Overdue";
-                            Console.WriteLine($"  • {timer.Name} - {timeLeftStr} (ID: {timer.Id[..8]})");
-                        }
-                    }
-                    return await Task.FromResult(true);
-                }
-                
-            case "/memory":
-                Console.WriteLine($"\nConversation Memory: {agent.GetHistoryCount()} messages");
-                return await Task.FromResult(true);
+                return true;
                 
             case "/clear":
                 agent.ClearHistory();
-                Console.WriteLine("Conversation history cleared!");
-                return await Task.FromResult(true);
+                Console.WriteLine("History cleared.");
+                return true;
                 
             case "/quit":
             case "/exit":
-                return await Task.FromResult(false);
+                return false;
                 
             default:
                 Console.WriteLine($"Unknown command: {command}");
-                Console.WriteLine("Type /help for available commands");
-                return await Task.FromResult(true);
+                return true;
         }
     }
 }
